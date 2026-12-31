@@ -1,37 +1,49 @@
-// Unprefixed links also serve the app. Explicit /en/ links stay in English.
+// Root URLs honor the browser or a saved choice. Explicit locale links stay put.
 (() => {
   const key = 'purple-mosaic-language';
   const here = new URL(location.href);
-  const english = document.documentElement.lang === 'en';
-  const override = here.searchParams.get('lang');
+  const language = tag => (tag || '').split('-')[0].toLowerCase();
+  const current = language(document.documentElement.lang);
+  const supported = code => ['zh', 'en', 'es'].includes(code);
   let saved;
   try { saved = localStorage.getItem(key); } catch { /* Storage may be blocked. */ }
-  const browser = (navigator.languages || [navigator.language])
-    .map(tag => tag.split('-')[0].toLowerCase())
-    .find(code => code === 'en' || code === 'zh') || 'en';
-  if (!english && override !== 'zh' && (saved || browser) === 'en') {
-    const next = new URL(document.querySelector('link[hreflang="en"]').href);
-    if (here.pathname.endsWith('/')) next.pathname = '/en/';
-    here.pathname = next.pathname;
+  const browser = (navigator.languages || [navigator.language]).map(language).find(supported);
+  const selected = [here.searchParams.get('lang'), saved, browser].find(supported) || 'en';
+  if (current === 'zh' && selected !== 'zh') {
+    const next = document.querySelector('link[hreflang="' + selected + '"]');
+    here.pathname = here.pathname.endsWith('/') ? '/' + selected + '/' : new URL(next.href).pathname;
     location.replace(here.href);
     return;
   }
-
   document.addEventListener('DOMContentLoaded', () => {
-    const toggle = document.querySelector('a.language');
-    const target = new URL(toggle.href);
-    target.search = here.search;
-    target.searchParams.delete('lang');
-    target.hash = here.hash;
-    if (english) target.searchParams.set('lang', 'zh');
-    toggle.href = target.href;
-    toggle.addEventListener('click', () => {
-      try { localStorage.setItem(key, english ? 'zh' : 'en'); } catch { /* Use the link. */ }
+    const menu = document.querySelector('.language');
+    const update = () => {
+      for (const a of menu.querySelectorAll('a')) {
+        const url = new URL(a.href);
+        url.search = here.search;
+        url.searchParams.delete('lang');
+        if (language(a.hreflang) === 'zh') url.searchParams.set('lang', 'zh');
+        url.hash = location.hash;
+        a.href = url.href;
+      }
+    };
+    update();
+    window.addEventListener('hashchange', update);
+    menu.addEventListener('click', e => {
+      const link = e.target.closest('a');
+      if (!link) return;
+      try { localStorage.setItem(key, language(link.hreflang)); } catch { /* Use the link. */ }
+      menu.open = false;
     });
-    window.addEventListener('hashchange', () => { toggle.hash = location.hash; });
-    if (!english && override === 'zh') {
-      // Keep the explicit choice when storage is unavailable.
-      for (const a of document.querySelectorAll('a:not(.language)')) {
+    document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.open = false; });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+    if (current === 'zh' && here.searchParams.get('lang') === 'zh') {
+      for (const a of document.querySelectorAll('a:not([hreflang])')) {
         if (a.origin !== location.origin || a.getAttribute('href').startsWith('#')) continue;
         const url = new URL(a.href);
         url.searchParams.set('lang', 'zh');
